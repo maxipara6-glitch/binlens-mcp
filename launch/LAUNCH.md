@@ -187,7 +187,7 @@ Things I'd specifically call unfinished, so nobody is surprised:
 - Fat Mach-O lists all slices but only parses slice 0.
 - YARA-lite supports string/regex patterns, `nocase`/`wide`, regex flags, and boolean conditions (`any/all/none/N of them`, `$a and not $b`, parentheses). No hex patterns, no modules, no `at`/`in`.
 - `disasm` is linear from one seed and needs `pip install capstone`.
-- Test suite: 64 unittest tests incl. truncation/mutation checks, real MCP round-trips over pipes, and fixtures for PE32/PE32+, ELF32/64 LE+BE, Mach-O 32/64/fat.
+- Test suite: 81 unittest tests incl. truncation/mutation checks, real MCP round-trips over pipes, and fixtures for PE32/PE32+, ELF32/64 LE+BE, Mach-O 32/64/fat.
 
 Questions for this sub: what triage facts do you always check first that aren't in the list above? And if you throw it at some real-world MSVC/MinGW/clang binaries and hit a parser edge case, I'd love the error code and header layout as an issue. Stars help, but harsh edge-case reports help more.
 
@@ -221,7 +221,7 @@ Repo: https://github.com/k1yr5/binlens-mcp
 
 **How it's tested**
 
-`tests/fixtures/gen_fixtures.py` synthesizes PE32, PE32+, ELF32/ELF64 little-endian, ELF64 big-endian, Mach-O 32-bit BE, Mach-O 64-bit, universal Mach-O, and mixed ASCII/UTF-16LE IOC blobs from bytes — no real malware, no external fixtures. 64 unittest tests cover parsers, every analysis tool, every CLI command in human/JSON modes, and MCP round-trips over real pipes. Truncation and single-byte-mutation tests assert parsers only emit `BinaryFormatError` (or parse), never raw `struct.error`/`IndexError`.
+`tests/fixtures/gen_fixtures.py` synthesizes PE32, PE32+, ELF32/ELF64 little-endian, ELF64 big-endian, Mach-O 32-bit BE, Mach-O 64-bit, universal Mach-O, and mixed ASCII/UTF-16LE IOC blobs from bytes — no real malware, no external fixtures. 81 unittest tests cover parsers, every analysis tool, every CLI command in human/JSON modes, and MCP round-trips over real pipes. Truncation and single-byte-mutation tests assert parsers only emit `BinaryFormatError` (or parse), never raw `struct.error`/`IndexError`.
 
 **Representative output (generated fixture)**
 
@@ -280,4 +280,4 @@ claude mcp add binlens -- binlens-mcp serve
 # or .mcp.json / codex config.toml / opencode.json / .cursor/mcp.json — snippets in README + examples/mcp/
 ```
 
-Tested with 64 stdlib unittest tests (parser fixtures generated in-repo, MCP round-trips over pipes). If you try it with a local model via any MCP client, I'd love to hear what the model does with the outputs and which tool it reaches for that's missing. A star on GitHub genuinely helps: https://github.com/k1yr5/binlens-mcp
+Tested with 81 stdlib unittest tests (parser fixtures generated in-repo, MCP round-trips over pipes). If you try it with a local model via any MCP client, I'd love to hear what the model does with the outputs and which tool it reaches for that's missing. A star on GitHub genuinely helps: https://github.com/k1yr5/binlens-mcp
