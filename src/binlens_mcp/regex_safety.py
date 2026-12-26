@@ -227,6 +227,67 @@ def _class_text_matches_char(class_text: str, ch: str) -> bool:
     return compiled.fullmatch(ch) is not None
 
 
+def _class_member_chars(class_text: str) -> list[str]:
+    """Characters worth probing for a bracket class: members and range edges.
+
+    The fixed probe set only covers ASCII plus a few non-ASCII code points, so
+    two overlapping non-ASCII ranges such as ``[α-ω]`` and ``[β-ψ]`` shared no
+    probe and looked disjoint. Literals, decoded escapes and range endpoints
+    from the class itself are real candidates; for ranges, the points just
+    inside and just outside both ends are added too, because two ranges
+    overlap only at (or around) one of their ends.
+    """
+
+    body = class_text[1:-1] if class_text.endswith("]") else class_text[1:]
+    if body.startswith("^"):
+        body = body[1:]
+    chars: list[str] = []
+
+    def add(char: str) -> None:
+        if len(char) != 1:
+            return
+        code = ord(char)
+        if 0xD800 <= code <= 0xDFFF or char in chars:
+            return
+        chars.append(char)
+
+    def add_range(low: str, high: str) -> None:
+        low_code, high_code = ord(low), ord(high)
+        for code in (low_code, high_code, low_code + 1, high_code - 1, low_code - 1, high_code + 1):
+            if 0 <= code <= 0x10FFFF:
+                add(chr(code))
+
+    index = 0
+    n = len(body)
+    while index < n:
+        ch = body[index]
+        if ch == "\\" and index + 1 < n:
+            nxt = body[index + 1]
+            if nxt in "wdsWDS":
+                index += 2
+                continue
+            decoded = _class_escape_char(body, index)
+            if decoded is None:
+                break
+            value, index = decoded
+        else:
+            value = ch
+            index += 1
+        add(value)
+        if index + 1 < n and body[index] == "-" and body[index + 1] != "]":
+            following = body[index + 1]
+            upper = None
+            if following == "\\":
+                upper = _class_escape_char(body, index + 1)
+            elif following not in "wdsWDS\\":
+                upper = (following, index + 2)
+            if upper is not None and len(value) == 1 and len(upper[0]) == 1:
+                high, index = upper
+                if ord(value) <= ord(high):
+                    add_range(value, high)
+    return chars
+
+
 def _classes_overlap(a_text: str, b_text: str) -> bool:
     """True when two bracket classes can match a common character."""
 
@@ -235,9 +296,12 @@ def _classes_overlap(a_text: str, b_text: str) -> bool:
         b_compiled = re.compile(b_text)
     except Exception:
         return True
+    probes: list[str] = list(_CLASS_OVERLAP_PROBES)
+    probes.extend(_class_member_chars(a_text))
+    probes.extend(_class_member_chars(b_text))
     return any(
         a_compiled.fullmatch(ch) is not None and b_compiled.fullmatch(ch) is not None
-        for ch in _CLASS_OVERLAP_PROBES
+        for ch in probes
     )
 
 

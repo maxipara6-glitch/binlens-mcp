@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The regex safety scanner now catches overlapping non-ASCII bracket classes in adjacent
+  heavy repeats. The fixed probe set only covered ASCII plus a few code points, so
+  `[α-ω]+[β-ψ]+`, `[ω-ψ]+[α-ω]+` and `[Ѐ-я]+[А-џ]+` passed even though the classes share
+  characters. Literals, decoded escapes and range edges from both classes are probed now,
+  and disjoint pairs such as `[α-β]+[γ-δ]+` or `[А-Я]+[а-я]+` still compile.
 - The regex safety scanner now tests real character membership for bracket classes and
   decodes single-character escapes before comparing adjacent heavy repeats. `[a-z]+[b-d]+$`,
   `b+[a-z]+$`, `b+[^a]+$` and `\x41+[A-Z]+$` used to pass because `b` is not a substring of
