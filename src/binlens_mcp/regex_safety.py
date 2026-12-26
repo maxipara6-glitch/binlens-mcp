@@ -38,11 +38,175 @@ def _fail(reason: str) -> None:
     raise RegexSafetyError(reason)
 
 
+# Shorthand pairs that can never match the same character. Every other pair of
+# \w \d \s \W \D \S overlaps somewhere in Unicode.
+_CAT_DISJOINT_PAIRS = frozenset(
+    {
+        frozenset(("w", "s")),
+        frozenset(("w", "W")),
+        frozenset(("d", "s")),
+        frozenset(("d", "W")),
+        frozenset(("d", "D")),
+        frozenset(("s", "S")),
+    }
+)
+
+
+def _cat_overlap(a: str, b: str) -> bool:
+    """True when shorthand classes ``\\<a>`` and ``\\<b>`` can match a common character."""
+
+    return frozenset((a, b)) not in _CAT_DISJOINT_PAIRS
+
+
+def _cat_matches_char(cat: str, ch: str) -> bool:
+    if cat == "w":
+        return ch.isalnum() or ch == "_"
+    if cat == "W":
+        return not (ch.isalnum() or ch == "_")
+    if cat == "d":
+        return ch.isdecimal()
+    if cat == "D":
+        return not ch.isdecimal()
+    if cat == "s":
+        return ch.isspace()
+    return not ch.isspace()
+
+
+_CLASS_SIMPLE_ESCAPES = {"n": "\n", "r": "\r", "t": "\t", "f": "\f", "v": "\v", "a": "\a", "b": "\b"}
+
+
+def _class_escape_char(body: str, index: int) -> tuple[str, int] | None:
+    """Decode the single-character escape at ``body[index]`` (which holds a backslash)."""
+
+    if index + 1 >= len(body):
+        return None
+    nxt = body[index + 1]
+    if nxt in _CLASS_SIMPLE_ESCAPES:
+        return _CLASS_SIMPLE_ESCAPES[nxt], index + 2
+    if nxt in "xuU":
+        width = {"x": 2, "u": 4, "U": 8}[nxt]
+        digits = body[index + 2 : index + 2 + width]
+        if len(digits) == width and all(c in "0123456789abcdefABCDEF" for c in digits):
+            value = int(digits, 16)
+            if value <= 0x10FFFF:
+                return chr(value), index + 2 + width
+    return nxt, index + 2
+
+
+def _class_covers_digits(body: str) -> bool:
+    """True when a non-negated class body matches every ASCII digit 0-9."""
+
+    covered: set[str] = set()
+
+    def add_range(value: str, high: str) -> None:
+        if len(value) == 1 and len(high) == 1 and ord(value) <= ord(high):
+            low_code = max(ord("0"), ord(value))
+            high_code = min(ord("9"), ord(high))
+            for code in range(low_code, high_code + 1):
+                covered.add(chr(code))
+
+    index = 0
+    n = len(body)
+    while index < n:
+        ch = body[index]
+        if ch == "\\" and index + 1 < n:
+            nxt = body[index + 1]
+            if nxt == "d":
+                return True
+            if nxt in "wdsDWS":
+                index += 2
+                continue
+            decoded = _class_escape_char(body, index)
+            if decoded is None:
+                return False
+            value, index = decoded
+        else:
+            value = ch
+            index += 1
+        if index + 1 < n and body[index] == "-" and body[index + 1] != "]":
+            following = body[index + 1]
+            if following == "\\":
+                upper = _class_escape_char(body, index + 1)
+            elif following not in "wdsWDS\\":
+                upper = (following, index + 2)
+            else:
+                upper = None
+            if upper is not None:
+                high, index = upper
+                add_range(value, high)
+                continue
+        if len(value) == 1 and "0" <= value <= "9":
+            covered.add(value)
+    return len(covered) == 10
+
+
+def _class_overlaps_cat(class_text: str, cat: str) -> bool:
+    """True when the bracket class in ``class_text`` can match a character in ``\\<cat>``."""
+
+    body = class_text[1:-1] if class_text.endswith("]") else class_text[1:]
+    if body.startswith("^"):
+        rest = body[1:]
+        if len(rest) == 2 and rest[0] == "\\" and rest[1] in "wdsWDS":
+            # [^\w] is exactly \W, [^\W] is \w, and so on.
+            return _cat_overlap(rest[1].swapcase(), cat)
+        if cat == "d" and _class_covers_digits(rest):
+            return False
+        return True
+    index = 0
+    n = len(body)
+    while index < n:
+        ch = body[index]
+        if ch == "\\" and index + 1 < n:
+            nxt = body[index + 1]
+            if nxt in "wdsWDS":
+                if _cat_overlap(nxt, cat):
+                    return True
+                index += 2
+                continue
+            decoded = _class_escape_char(body, index)
+            if decoded is None:
+                return True
+            value, index = decoded
+        else:
+            value = ch
+            index += 1
+        # a-z style range: check the code points it spans.
+        if index + 1 < n and body[index] == "-" and body[index + 1] != "]":
+            following = body[index + 1]
+            if following == "\\":
+                upper = _class_escape_char(body, index + 1)
+            elif following not in "wdsWDS\\":
+                upper = (following, index + 2)
+            else:
+                upper = None
+            if upper is not None and len(value) == 1 and len(upper[0]) == 1 and ord(value) <= ord(upper[0]):
+                high, index = upper
+                low_code, high_code = ord(value), ord(high)
+                if high_code - low_code > 4096:
+                    return True  # huge range; conservatively overlaps
+                if any(_cat_matches_char(cat, chr(code)) for code in range(low_code, high_code + 1)):
+                    return True
+                continue
+        if _cat_matches_char(cat, value):
+            return True
+    return False
+
+
 def _sigs_overlap(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
     """Conservative overlap test for adjacent repeated atoms."""
 
     if a[0] == "any" or b[0] == "any":
         return True
+    if a[0] == "cat" and b[0] == "cat":
+        return _cat_overlap(a[1], b[1])
+    if a[0] == "cat" and b[0] == "class":
+        return _class_overlaps_cat(b[1], a[1])
+    if a[0] == "class" and b[0] == "cat":
+        return _class_overlaps_cat(a[1], b[1])
+    if a[0] == "cat" and b[0] == "char":
+        return len(b[1]) == 1 and _cat_matches_char(a[1], b[1])
+    if a[0] == "char" and b[0] == "cat":
+        return len(a[1]) == 1 and _cat_matches_char(b[1], a[1])
     if a == b:
         return True
     if a[0] == "char" and b[0] == "class":

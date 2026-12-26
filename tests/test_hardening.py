@@ -315,6 +315,44 @@ class RegexSafetyTests(FixtureTestCase):
                 with self.assertRaises(RegexSafetyError):
                     compile_safe_regex(pattern)
 
+    def test_adjacent_shorthand_and_bracket_class_overlap(self) -> None:
+        # \w, \d and \s are shorthand bracket classes, so a heavy repeat next to
+        # an overlapping bracket class must be rejected like \w+\w+ already is.
+        for pattern in (
+            r"\w+[\w]+",
+            r"[\w]+\w+",
+            r"\d+[0-9]+",
+            r"\s+[ \t]+",
+            r"\d+[\x30-\x39]+",
+            r"\w+[a-z]+$",
+            r"\w+[A-\u00ff]+$",
+            r"\w+\d+",
+            r"\w+a+",
+            r"\w+[^a]+",
+            r"\w+[^\W]+",
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(RegexSafetyError):
+                    compile_safe_regex(pattern)
+
+    def test_disjoint_shorthand_and_class_pairs_stay_allowed(self) -> None:
+        for pattern in (
+            r"\d+[a-z]+",
+            r"[a-zA-Z]+\d+",
+            r"\w+\s+",
+            r"\s+\S+",
+            r"\d+\D+",
+            r"\w+\W+",
+            r"\W+\w+",
+            r"\s+[^\s]+",
+            r"\w+[^\w]+",
+            r"\d+[^0-9]+",
+            r"\d+[A-\u00ff]+",
+            r"\d+[\x41-\x5a]+",
+        ):
+            with self.subTest(pattern=pattern):
+                compile_safe_regex(pattern)
+
 
 # ---------------------------------------------------------------------------
 # F5: YARA-lite parser bombs
