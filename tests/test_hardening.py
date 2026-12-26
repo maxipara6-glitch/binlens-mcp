@@ -382,6 +382,32 @@ class RegexSafetyTests(FixtureTestCase):
             with self.subTest(pattern=pattern):
                 compile_safe_regex(pattern)
 
+    def test_adjacent_non_ascii_class_overlap(self) -> None:
+        # Non-ASCII ranges used to slip past the adjacent-repeat check because
+        # the overlap probes only covered ASCII plus a few code points.
+        for pattern in (
+            "[\u03b1-\u03c9]+[\u03b2-\u03c8]+",
+            "[\u03b1-\u03c9]+[\u03c9-\u03d5]+",
+            r"[\u03b1-\u03c9]+[\u03b2-\u03c8]+",
+            "[\u0400-\u044f]+[\u0410-\u045f]+",
+            "[\u4e00-\u4e50]+[\u4e2d-\u4e90]+",
+            "[^\u03b1-\u03b2]+[\u03b1-\u03b3]+",
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(RegexSafetyError):
+                    compile_safe_regex(pattern)
+
+        for pattern in (
+            "[\u03b1-\u03b2]+[\u03b3-\u03b4]+",
+            r"[\u03b1-\u03b2]+[\u03b3-\u03b4]+$",
+            "[\u0410-\u042f]+[\u0430-\u044f]+",
+            "[\u4e00-\u4e50]+[\u4e60-\u4e90]+$",
+            "[^\u03b1-\u03b2]+[\u03b1-\u03b2]+$",
+            "[\u03b1-\u03b2]{1,1}+[\u03b1-\u03b2]+$",
+        ):
+            with self.subTest(pattern=pattern):
+                compile_safe_regex(pattern)
+
 
 # ---------------------------------------------------------------------------
 # F5: YARA-lite parser bombs
