@@ -9,6 +9,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- YARA-lite `wide` + `nocase` string patterns now fold only complete ASCII UTF-16LE code
+  units. The scan lowercased the raw bytes of the whole file and pattern, so bytes inside
+  non-ASCII characters were folded too: pattern `"с"` (U+0441, bytes `41 04`) matched
+  the unrelated U+0461 (`61 04`) and could miss real text, and mixed patterns such as U+0441
+  followed by `A`/`a` behaved inconsistently. ASCII letters still match either case, and
+  overlapping matches and the 1000-hit cap per pattern are unchanged.
 - The regex safety scanner now catches overlapping non-ASCII bracket classes in adjacent
   heavy repeats. The fixed probe set only covered ASCII plus a few code points, so
   `[α-ω]+[β-ψ]+`, `[ω-ψ]+[α-ω]+` and `[Ѐ-я]+[А-џ]+` passed even though the classes share

@@ -963,6 +963,43 @@ def _encode_wide_literal(value: str) -> bytes:
     return bytes(out)
 
 
+def _wide_nocase_pattern(needle: bytes) -> "re.Pattern[bytes]":
+    """Regex matching ``needle`` (UTF-16LE) with ASCII-only case folding.
+
+    Folding is decided per two-byte code unit: only an ASCII letter unit
+    (``41 00``..``5A 00`` / ``61 00``..``7A 00``) matches either case. Bytes of
+    non-ASCII code units are compared literally, so ``с`` (U+0441, ``41 04``)
+    no longer matches ``ѡ`` (U+0461, ``61 04``) the way byte-level
+    ``bytes.lower()`` allowed.
+    """
+
+    parts: list[bytes] = []
+    for index in range(0, len(needle) - 1, 2):
+        low = needle[index]
+        high = needle[index + 1]
+        if high == 0 and (0x41 <= low <= 0x5A or 0x61 <= low <= 0x7A):
+            parts.append(b"[\\x%02x\\x%02x]\\x00" % (low & ~0x20, low | 0x20))
+        else:
+            parts.append(b"\\x%02x\\x%02x" % (low, high))
+    # A lookahead lets finditer report overlapping matches, like the literal
+    # search does (start = idx + 1).
+    return re.compile(b"(?=(" + b"".join(parts) + b"))", re.DOTALL)
+
+
+def _find_wide_nocase_hits(
+    data: bytes, needle: bytes, *, limit: int
+) -> tuple[list[tuple[int, int, str]], bool]:
+    hits: list[tuple[int, int, str]] = []
+    if not data or len(needle) < 2 or len(needle) % 2 != 0:
+        return hits, False
+    pattern = _wide_nocase_pattern(needle)
+    for match in pattern.finditer(data):
+        if len(hits) >= limit:
+            return hits, True
+        hits.append((match.start(), len(needle), "utf16le"))
+    return hits, False
+
+
 def _find_literal_hits(
     haystack: bytes,
     needle: bytes,
@@ -1041,11 +1078,13 @@ def _search_pattern(
         truncated = truncated or trunc
     if pat["wide"]:
         needle = _encode_wide_literal(value)
-        hay = lower_data if pat["nocase"] and lower_data is not None else data
-        if pat["nocase"]:
-            needle = needle.lower()
         remaining = max(0, MAX_HITS_PER_PATTERN - len(raw_hits))
-        h, trunc = _find_literal_hits(hay, needle, encoding="utf16le", limit=remaining, data=data)
+        if pat["nocase"]:
+            # Byte-level data.lower() also folded the bytes of non-ASCII UTF-16
+            # code units; fold only complete ASCII letter code units instead.
+            h, trunc = _find_wide_nocase_hits(data, needle, limit=remaining)
+        else:
+            h, trunc = _find_literal_hits(data, needle, encoding="utf16le", limit=remaining, data=data)
         raw_hits.extend(h)
         truncated = truncated or trunc
     raw_hits.sort(key=lambda item: (item[0], item[2]))
@@ -1069,8 +1108,12 @@ def scan_yara_lite(path: Any, rules: Any) -> dict[str, Any]:
     p = check_path_argument(path)
     normalized = _normalize_rules(rules)
     data = read_binary(p)
+    # Only ASCII nocase literals search the lowered copy; wide nocase uses
+    # _find_wide_nocase_hits, which folds complete ASCII UTF-16 code units.
     needs_lower = any(
-        pat["kind"] == "string" and pat["nocase"] for rule in normalized for pat in rule["patterns"]
+        pat["kind"] == "string" and pat["nocase"] and pat["ascii"]
+        for rule in normalized
+        for pat in rule["patterns"]
     )
     needs_text = any(pat["kind"] == "regex" for rule in normalized for pat in rule["patterns"])
     lower_data = data.lower() if needs_lower else None

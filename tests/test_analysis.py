@@ -905,6 +905,49 @@ class YaraLiteTests(FixtureTestCase):
         self.assertEqual(hit["encoding"], "utf16le")
         self.assertEqual(data[hit["offset"] : hit["offset"] + hit["length"]], "wide-user@example.net".encode("utf-16-le"))
 
+    def test_wide_nocase_folds_only_complete_ascii_code_units(self) -> None:
+        # U+0441 (Cyrillic small es) is 41 04 in UTF-16LE. Byte-level
+        # lowercasing turned its 41 into 61, so the pattern used to match the
+        # unrelated U+0461 (61 04) and nothing else.
+        es_lower = "\u0441"
+        es_upper = "\u0421"
+        omega = "\u0461"
+        rule = 'rule Cyrillic { strings: $a = "' + es_lower + '" wide nocase condition: $a }'
+        false_positive = self.scan_temp(omega.encode("utf-16-le"), rule)["rules"][0]
+        self.assertFalse(false_positive["matched"])
+        self.assertEqual(false_positive["hits"], [])
+
+        exact = self.scan_temp(es_lower.encode("utf-16-le"), rule)["rules"][0]
+        self.assertTrue(exact["matched"])
+        self.assertEqual(exact["hits"][0]["offset"], 0)
+        self.assertEqual(exact["hits"][0]["encoding"], "utf16le")
+
+        # nocase is ASCII-only: a non-ASCII letter is compared literally.
+        other_case = self.scan_temp(es_upper.encode("utf-16-le"), rule)["rules"][0]
+        self.assertFalse(other_case["matched"])
+
+        # ASCII letters next to a non-ASCII character still fold both ways.
+        mixed_data = b"\x00\x00" + (es_lower + "a").encode("utf-16-le") + "CAFE".encode("utf-16-le")
+        mixed_rule = (
+            'rule Mixed {\nstrings:\n'
+            '  $a = "' + es_lower + 'A" wide nocase\n'
+            '  $b = "cafe" wide nocase\n'
+            'condition: any of them }'
+        )
+        mixed = self.scan_temp(mixed_data, mixed_rule)["rules"][0]
+        self.assertTrue(mixed["matched"])
+        self.assertEqual(mixed["matched_string_ids"], ["$a", "$b"])
+        offsets = {(hit["string_id"], hit["offset"]) for hit in mixed["hits"]}
+        self.assertIn(("$a", 2), offsets)
+        self.assertIn(("$b", 6), offsets)
+
+        # A wide-only nocase pattern still honours the hit cap.
+        many = ("aa".encode("utf-16-le") * 1100)
+        capped_rule = 'rule Capped { strings: $a = "AA" wide nocase condition: $a }'
+        capped = self.scan_temp(many, capped_rule)["rules"][0]
+        self.assertEqual(capped["hit_count"], 1000)
+        self.assertTrue(capped["truncated"])
+
     def test_hex_escapes_match_raw_bytes(self) -> None:
         result = self.scan_temp(
             b"\x00\x90\x00\xcc\x01\x7fA",
