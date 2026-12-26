@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The regex safety scanner now compares the shorthand classes `\w`, `\d`, `\s` (and their
+  negations) with bracket classes and literal atoms when checking adjacent heavy repeats, so
+  `\w+[\w]+`, `\d+[0-9]+`, `\w+[a-z]+$` and `\w+a+` are rejected like `\w+\w+`, while disjoint
+  pairs such as `\d+[a-z]+`, `\w+[^\w]+` or `\W+\w+` still compile. `\w+\d+` is rejected too,
+  since digits are word characters.
 - YARA-lite string literals now match the raw byte for `\xNN` escapes at or above `0x80`
   (they were UTF-8 encoded as U+0080..U+00FF before, so `$a = "\x90"` never matched byte `90`).
   `wide`/`utf16le` on its own now searches UTF-16LE only unless `ascii` is also listed, matching
