@@ -25,6 +25,31 @@ MAX_REGEX_REPEAT = 1024
 MAX_REGEX_REPEAT_DIGITS = 6
 HEAVY_REPEAT_THRESHOLD = 512
 
+# Probe characters for class-vs-class overlaps: all of ASCII plus a few
+# non-ASCII characters covering letters, spaces, symbols, marks and controls.
+_CLASS_OVERLAP_PROBES: tuple[str, ...] = tuple(chr(code) for code in range(0x80)) + (
+    "\u00e9",  # letter
+    "\u4e2d",  # CJK letter
+    "\u00a0",  # no-break space
+    "\u3000",  # ideographic space
+    "\u20ac",  # euro sign
+    "\U0001f600",  # emoji
+    "\u0301",  # combining acute accent
+    "\u0085",  # next line
+)
+
+_SIMPLE_CHAR_ESCAPES = {
+    "n": "\n",
+    "r": "\r",
+    "t": "\t",
+    "f": "\f",
+    "v": "\v",
+    "a": "\a",
+    "0": "\x00",
+}
+_HEX_ESCAPE_WIDTH = {"x": 2, "u": 4, "U": 8}
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
+
 # Python's re also reads {,n} and {,} as quantifiers (0 to n, 0 to unbounded),
 # so the minimum count is optional once a comma is present.
 _QUANTIFIER_RE = re.compile(r"\{(\d*)(?:,(\d*))?\}")
@@ -192,6 +217,38 @@ def _class_overlaps_cat(class_text: str, cat: str) -> bool:
     return False
 
 
+def _class_text_matches_char(class_text: str, ch: str) -> bool:
+    """True when the bracket class in ``class_text`` matches the character ``ch``."""
+
+    try:
+        compiled = re.compile(class_text)
+    except Exception:  # re.error, RecursionError, OverflowError, ...
+        return True
+    return compiled.fullmatch(ch) is not None
+
+
+def _classes_overlap(a_text: str, b_text: str) -> bool:
+    """True when two bracket classes can match a common character."""
+
+    try:
+        a_compiled = re.compile(a_text)
+        b_compiled = re.compile(b_text)
+    except Exception:
+        return True
+    return any(
+        a_compiled.fullmatch(ch) is not None and b_compiled.fullmatch(ch) is not None
+        for ch in _CLASS_OVERLAP_PROBES
+    )
+
+
+def _is_hex_escape(pattern: str, index: int) -> bool:
+    """True when ``pattern[index:]`` starts with a complete hex escape."""
+
+    width = _HEX_ESCAPE_WIDTH[pattern[index + 1]]
+    digits = pattern[index + 2 : index + 2 + width]
+    return len(digits) == width and all(ch in _HEX_DIGITS for ch in digits)
+
+
 def _sigs_overlap(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
     """Conservative overlap test for adjacent repeated atoms."""
 
@@ -210,9 +267,13 @@ def _sigs_overlap(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
     if a == b:
         return True
     if a[0] == "char" and b[0] == "class":
-        return a[1] in b[1]
+        # Test real class membership ([a-z] contains b) instead of looking
+        # for the character inside the class source text.
+        return _class_text_matches_char(b[1], a[1]) if len(a[1]) == 1 else a[1] in b[1]
     if a[0] == "class" and b[0] == "char":
-        return b[1] in a[1]
+        return _class_text_matches_char(a[1], b[1]) if len(b[1]) == 1 else b[1] in a[1]
+    if a[0] == "class" and b[0] == "class":
+        return _classes_overlap(a[1], b[1])
     return False
 
 
@@ -262,13 +323,30 @@ def validate_regex_safety(pattern: str) -> None:
                 _fail(f"backreference \\{nxt} is not allowed (possible catastrophic backtracking)")
             if nxt in "bBAZz":
                 mark_atom(None)  # zero-width assertion
+                i += 2
             elif nxt and nxt in "wdsWDS":
                 mark_atom(("cat", nxt))
-            elif nxt:
+                i += 2
+            elif nxt in _HEX_ESCAPE_WIDTH and _is_hex_escape(pattern, i):
+                width = _HEX_ESCAPE_WIDTH[nxt]
+                mark_atom(("char", chr(int(pattern[i + 2 : i + 2 + width], 16))))
+                i += 2 + width
+            elif nxt in _SIMPLE_CHAR_ESCAPES:
+                mark_atom(("char", _SIMPLE_CHAR_ESCAPES[nxt]))
+                i += 2
+            elif nxt and nxt.isascii() and nxt.isalnum():
+                # Unknown letter/digit escape: leave it to re.compile, which
+                # rejects it. Keep the raw text so overlap checks stay
+                # conservative instead of guessing a character.
                 mark_atom(("char", "\\" + nxt))
+                i += 2
+            elif nxt:
+                # Escaped punctuation is that literal character (\. is '.').
+                mark_atom(("char", nxt))
+                i += 2
             else:
                 mark_atom(None)
-            i += 2
+                i += 2
             continue
 
         if c == "[":

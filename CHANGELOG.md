@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The regex safety scanner now tests real character membership for bracket classes and
+  decodes single-character escapes before comparing adjacent heavy repeats. `[a-z]+[b-d]+$`,
+  `b+[a-z]+$`, `b+[^a]+$` and `\x41+[A-Z]+$` used to pass because `b` is not a substring of
+  `[a-z]` and `\x41` was read as three atoms; `a+[^a]+$`, `a+[^b]+$`, `[a-z]+[0-9]+$` and
+  `[a-z]+[\u0400-\u04ff]+$` stay allowed because the classes do not share a character.
 - The regex safety scanner now compares the shorthand classes `\w`, `\d`, `\s` (and their
   negations) with bracket classes and literal atoms when checking adjacent heavy repeats, so
   `\w+[\w]+`, `\d+[0-9]+`, `\w+[a-z]+$` and `\w+a+` are rejected like `\w+\w+`, while disjoint

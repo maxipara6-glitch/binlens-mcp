@@ -353,6 +353,35 @@ class RegexSafetyTests(FixtureTestCase):
             with self.subTest(pattern=pattern):
                 compile_safe_regex(pattern)
 
+    def test_adjacent_class_overlap_and_escape_decoding(self) -> None:
+        # Bracket classes and escaped characters overlap when they share a
+        # character, not when one atom's source text appears inside the other.
+        for pattern in (
+            "[a-z]+[b-d]+$",
+            "b+[a-z]+$",
+            "b+[^a]+$",
+            r"\x41+[A-Z]+$",
+            r"\u0061+[a-z]+$",
+            r"\x41+[^a]+$",
+            "[^a]+[a-z]+$",
+            r"[a-z]+[^\d]+$",
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(RegexSafetyError):
+                    compile_safe_regex(pattern)
+
+        for pattern in (
+            "[a-z]+[0-9]+$",
+            "[a-z]+[A-Z]+$",
+            "[a-z]+[^a-z0-9]+$",
+            "a+[^a]+$",
+            "[a-z]+[\u0400-\u04ff]+$",
+            r"\x41+a+$",
+            r"\x41+[0-9]+$",
+        ):
+            with self.subTest(pattern=pattern):
+                compile_safe_regex(pattern)
+
 
 # ---------------------------------------------------------------------------
 # F5: YARA-lite parser bombs
