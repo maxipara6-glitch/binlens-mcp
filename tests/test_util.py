@@ -14,7 +14,9 @@ import support  # noqa: E402,F401  (adds src/ to sys.path)
 from binlens_mcp.errors import BinaryFormatError, FileAccessError, InvalidArgument  # noqa: E402
 from binlens_mcp.util import (  # noqa: E402
     check_path_argument,
+    entropy,
     entropy_from_counts,
+    hashes,
     hex_addr,
     open_binary,
     read_binary,
@@ -120,6 +122,27 @@ class BinaryHelperTests(unittest.TestCase):
         self.assertEqual(entropy_from_counts({1: 4}, 4), 0.0)
         self.assertAlmostEqual(entropy_from_counts([2, 2], 4), 1.0)
         self.assertAlmostEqual(entropy_from_counts({1: 1, 2: 1, 3: 2}, 4), 1.5)
+
+    def test_entropy_and_hashes_on_known_byte_strings(self) -> None:
+        self.assertEqual(entropy(b""), 0.0)
+        self.assertEqual(entropy(b"aaaa"), 0.0)
+        self.assertAlmostEqual(entropy(bytes(range(256))), 8.0)
+        self.assertEqual(
+            hashes(b"abc"),
+            {
+                "md5": "900150983cd24fb0d6963f7d28e17f72",
+                "sha1": "a9993e364706816aba3e25717850c26c9cd0d89d",
+                "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            },
+        )
+        self.assertEqual(
+            hashes(b""),
+            {
+                "md5": "d41d8cd98f00b204e9800998ecf8427e",
+                "sha1": "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+                "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            },
+        )
 
 
 if __name__ == "__main__":
