@@ -651,6 +651,20 @@ class ParserAmplificationHardeningTests(FixtureTestCase):
         self.assertEqual(value, 0.0)
         self.assertFalse(sampled)
         self.assertTrue(skipped)
+        # Asking again for a slice that was sampled at the budget edge returns the
+        # same sampled value instead of flipping to a skipped 0.0 placeholder.
+        budget = EntropyBudget(16)
+        data = bytes(range(16))
+        budget.entropy(data, 0, 10)
+        first_sample, sampled, skipped = budget.entropy(data, 0, 8)
+        self.assertTrue(sampled)
+        self.assertFalse(skipped)
+        repeat_sample, sampled, skipped = budget.entropy(data, 0, 8)
+        self.assertEqual(repeat_sample, first_sample)
+        self.assertTrue(sampled)
+        self.assertFalse(skipped)
+        _, _, skipped = budget.entropy(data, 0, 4)
+        self.assertTrue(skipped)
         # PE parser uses the same budget flags.
         with mock.patch.object(pe_module, "DEFAULT_ENTROPY_BUDGET_BYTES", 128):
             pe_parsed = pe_module.parse_pe((self.fx / "fixture_pe64.exe").read_bytes())
