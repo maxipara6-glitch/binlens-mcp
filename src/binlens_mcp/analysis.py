@@ -561,8 +561,28 @@ FILE_EXTENSION_TLDS = frozenset(
 )
 
 
+_URL_TRAILING_PUNCTUATION = ".,;:!?"
+_URL_BRACKET_PAIRS = (("(", ")"), ("[", "]"), ("{", "}"))
+
+
 def _trim_url(value: str) -> str:
-    return value.rstrip(".,;:!?)]}")
+    """Drop sentence punctuation and closing brackets that the URL itself does not open.
+
+    A ``)`` at the end of ``(see https://example.com/x)`` is sentence punctuation, but the
+    final ``)`` of ``https://en.wikipedia.org/wiki/Python_(programming_language)`` belongs to
+    the URL, so a closing bracket is only removed while its opener is missing.
+    """
+
+    trimmed = value.rstrip(_URL_TRAILING_PUNCTUATION)
+    changed = True
+    while changed and trimmed:
+        changed = False
+        for opener, closer in _URL_BRACKET_PAIRS:
+            if trimmed.endswith(closer) and trimmed.count(closer) > trimmed.count(opener):
+                trimmed = trimmed[:-1].rstrip(_URL_TRAILING_PUNCTUATION)
+                changed = True
+                break
+    return trimmed
 
 
 def _trim_path(value: str) -> str:
