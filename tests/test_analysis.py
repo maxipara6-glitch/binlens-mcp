@@ -534,6 +534,24 @@ class IOCTests(FixtureTestCase):
         self.assertEqual(garbage["total_unique"], sum(len(garbage[k]) for k in ("urls", "ipv4", "domains", "registry_keys", "emails", "file_paths")))
         self.assertEqual(garbage["total_unique"], 0)
 
+    def test_ioc_url_keeps_balanced_brackets_and_trims_only_stray_closers(self) -> None:
+        sample_bytes = (
+            b"see https://en.wikipedia.org/wiki/Python_(programming_language) for details.\n"
+            b"ref https://example.org/a(b))\n"
+            b"list https://example.net/path/[x]/ and https://example.com/x}!\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "urls.bin"
+            sample.write_bytes(sample_bytes)
+            result = ioc_extract(str(sample))
+        # The balanced ")" belongs to the Wikipedia URL; the stray ")" "}" and "!" are sentence punctuation.
+        self.assertEqual(result["urls"], [
+            "https://en.wikipedia.org/wiki/Python_(programming_language)",
+            "https://example.com/x",
+            "https://example.net/path/[x]/",
+            "https://example.org/a(b)",
+        ])
+
 
 class DiffTests(FixtureTestCase):
     def test_diff_identical(self) -> None:

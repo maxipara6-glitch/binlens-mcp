@@ -9,6 +9,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `ioc_extract` no longer strips a closing `)`, `]` or `}` from a URL when the URL opens it
+  itself. Trailing punctuation and stray closers are still dropped, but a URL such as
+  `https://en.wikipedia.org/wiki/Python_(programming_language)` that supplies its own `)`
+  used to lose its final character and was reported broken. A closing bracket is now removed
+  only while its opening partner is missing.
 - YARA-lite `wide` + `nocase` string patterns now fold only complete ASCII UTF-16LE code
   units. The scan lowercased the raw bytes of the whole file and pattern, so bytes inside
   non-ASCII characters were folded too: pattern `"с"` (U+0441, bytes `41 04`) matched
