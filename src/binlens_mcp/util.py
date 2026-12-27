@@ -145,7 +145,7 @@ class EntropyBudget:
     def __init__(self, max_bytes: int = DEFAULT_ENTROPY_BUDGET_BYTES):
         self.limit = max_bytes
         self.remaining = max_bytes
-        self.cache: dict[tuple[int, int], float] = {}
+        self.cache: dict[tuple[int, int], tuple[float, bool]] = {}
         self.limited = False
 
     def entropy(self, data: bytes, offset: int, size: int) -> tuple[float, bool, bool]:
@@ -159,7 +159,8 @@ class EntropyBudget:
             return 0.0, False, False
         key = (offset, size)
         if key in self.cache:
-            return self.cache[key], False, False
+            cached_value, cached_sampled = self.cache[key]
+            return cached_value, cached_sampled, False
         if self.remaining <= 0:
             self.limited = True
             return 0.0, False, True
@@ -170,8 +171,7 @@ class EntropyBudget:
         sampled = n < size
         if sampled:
             self.limited = True
-        else:
-            self.cache[key] = value
+        self.cache[key] = (value, sampled)
         return value, sampled, False
 
 
