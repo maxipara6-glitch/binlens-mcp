@@ -7,6 +7,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `tests/test_util.py`: 10 unit tests for the shared helpers in `binlens_mcp.util`
+  (`require_int`, `require_str`, `check_path_argument`, `hex_addr`, `read_cstring`, `unpack`,
+  `require_range`, `open_binary`/`read_binary`, `entropy_from_counts`), covering bool rejection
+  for integer arguments, inclusive bounds, PathLike/bytes/NUL paths, directory and missing-file
+  errors, truncated binary reads and entropy of empty input.
+
 ### Fixed
 
 - `ioc_extract` no longer strips a closing `)`, `]` or `}` from a URL when the URL opens it
