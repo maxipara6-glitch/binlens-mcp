@@ -317,6 +317,16 @@ class ParserErrorTests(FixtureTestCase):
         self.assertEqual(exc.details["file_size"], 777)
         self.assertEqual(exc.details["magic_hex"], (self.fx / "garbage.bin").read_bytes()[:16].hex())
 
+    def test_detect_format_magic_boundaries(self) -> None:
+        self.assertEqual(detect_format(b"MZ"), "PE")
+        self.assertEqual(detect_format(b"MZ" + b"\x00"), "PE")
+        self.assertEqual(detect_format(b"\x7fELF"), "ELF")
+        self.assertEqual(detect_format(b"\xcf\xfa\xed\xfe"), "Mach-O")
+        for short in (b"\x7f", b"\x7fE", b"\x7fEL", b"\xcf\xfa\xed", b"ZM"):
+            exc = self.assertBinaryError(short, "unsupported_format")
+            self.assertEqual(exc.details["magic_hex"], short.hex())
+            self.assertEqual(exc.details["file_size"], len(short))
+
     def test_malformed_pe(self) -> None:
         self.assertBinaryError((self.fx / "truncated_mz.bin").read_bytes(), "invalid_pe")
         self.assertBinaryError((self.fx / "bad_pe.bin").read_bytes(), "invalid_pe")
